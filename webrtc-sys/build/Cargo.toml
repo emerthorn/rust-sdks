@@ -8,7 +8,9 @@ repository.workspace = true
 
 [dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "blocking"] }
-zip = { version = "0.6", default-features = false, features = ["deflate"] }
+# zip >= 9.0.5: RUSTSEC-2026-0545 and -0548 (VeilMesh #1429). Reading only:
+# the inflate backend, not the zopfli compressor that `deflate` adds.
+zip = { version = "9.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 regex = "1.0"
 sha2 = "0.10"
 scratch = "1.0"
