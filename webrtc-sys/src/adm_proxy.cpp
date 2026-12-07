@@ -312,7 +312,16 @@ void AdmProxy::SwitchRecordingAdm() {
   // Start if new ADM supports recording
   auto* adm = RecordingAdm();
   if (adm) {
-    adm->InitRecording();
+    // Start only a recorder that initialized. On Android a recorder that could
+    // not be created (OpenSL ES CreateAudioRecorder failed: app-op denied, input
+    // held by a cellular call, audio service fault) must not be started: its
+    // StartRecording dereferences the missing recorder (VeilMesh #1305). The
+    // capture stays silent; recording_ stays set so a later switch retries.
+    if (adm->InitRecording() != 0 || !adm->RecordingIsInitialized()) {
+      RTC_LOG(LS_ERROR) << "AdmProxy::SwitchRecordingAdm() - InitRecording "
+                           "failed, recording not started";
+      return;
+    }
     adm->StartRecording();
   } else {
     recording_ = false;
@@ -599,6 +608,16 @@ int32_t AdmProxy::StartRecording() {
       return 0;
     }
     recording_ = true;
+    // WebRTC calls InitRecording() first, but the recording ADM may have been
+    // switched in since (AcquirePlatformAdm, set_recording_enabled), or its
+    // InitRecording() may have failed. Never start a recorder that is not
+    // initialized (VeilMesh #1305): report the failure, capture stays silent.
+    if (!adm->RecordingIsInitialized() &&
+        (adm->InitRecording() != 0 || !adm->RecordingIsInitialized())) {
+      RTC_LOG(LS_ERROR) << "AdmProxy::StartRecording() - recording not "
+                           "initialized, not starting";
+      return -1;
+    }
     return adm->StartRecording();
   });
 }
