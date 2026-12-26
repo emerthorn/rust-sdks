@@ -323,9 +323,11 @@ void AdmProxy::SwitchRecordingAdm() {
       return;
     }
     adm->StartRecording();
-  } else {
-    recording_ = false;
   }
+  // No ADM to record with (recording disabled, or no platform ADM): recording_
+  // stays set. It says that WebRTC wants to record; WebRTC does not ask again
+  // when the recorder is enabled later, so forgetting it here left the
+  // microphone closed for the rest of the call (VeilMesh #1890).
 }
 
 // =============================================================================
@@ -602,12 +604,13 @@ bool AdmProxy::Playing() const {
 int32_t AdmProxy::StartRecording() {
   return RunOnWorker([this] {
     RTC_DCHECK_RUN_ON(worker_thread_);
+    // Before the check: enabled later, the recorder starts then.
+    recording_ = true;
     auto* adm = RecordingAdm();
     if (!adm) {
       // Recording not available - return success to avoid breaking WebRTC
       return 0;
     }
-    recording_ = true;
     // WebRTC calls InitRecording() first, but the recording ADM may have been
     // switched in since (AcquirePlatformAdm, set_recording_enabled), or its
     // InitRecording() may have failed. Never start a recorder that is not
