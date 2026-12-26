@@ -172,6 +172,19 @@ bool AdmProxy::EnsurePlatformAdmCreated() {
     platform_adm_->SetStereoRecording(*selected_stereo_recording_);
   }
 
+  // Re-apply the built-in effects WebRTC chose on an earlier ADM: it chooses
+  // them when a media channel is set up and has switched its own ones off
+  // accordingly, so an ADM re-created during a call must have them too.
+  if (built_in_aec_.has_value() && platform_adm_->BuiltInAECIsAvailable()) {
+    platform_adm_->EnableBuiltInAEC(*built_in_aec_);
+  }
+  if (built_in_agc_.has_value() && platform_adm_->BuiltInAGCIsAvailable()) {
+    platform_adm_->EnableBuiltInAGC(*built_in_agc_);
+  }
+  if (built_in_ns_.has_value() && platform_adm_->BuiltInNSIsAvailable()) {
+    platform_adm_->EnableBuiltInNS(*built_in_ns_);
+  }
+
   return true;
 }
 
@@ -213,11 +226,23 @@ void AdmProxy::ReleasePlatformAdm() {
     platform_adm_ref_count_--;
 
     // If ref_count reaches 0, switch back from platform ADM to synthetic mode
-    // Note: We do NOT terminate the Platform ADM - it stays alive until destructor.
-    // This avoids iOS KVO race conditions from re-creating the ADM.
     if (platform_adm_ref_count_ == 0) {
       SwitchPlayoutMode();
       SwitchRecordingAdm();
+#if defined(__ANDROID__)
+      // The next acquire opens new devices. OpenSLESRecorder creates its
+      // recorder object once and keeps it for as long as the ADM lives: a
+      // recorder that Android had silenced or that lost its input stayed so in
+      // every later call, until the app was restarted (VeilMesh #1890).
+      // EnsurePlatformAdmCreated() replays the state onto the new ADM.
+      if (platform_adm_) {
+        platform_adm_->Terminate();
+        platform_adm_ = nullptr;
+      }
+#endif
+      // Elsewhere the Platform ADM is NOT terminated - it stays alive until
+      // the destructor. This avoids iOS KVO race conditions from re-creating
+      // the ADM.
     }
   });
 }
@@ -876,38 +901,65 @@ int32_t AdmProxy::PlayoutDelay(uint16_t* delayMS) const {
 }
 
 bool AdmProxy::BuiltInAECIsAvailable() const {
-  return WithPlatformAdm<bool>(false, [](webrtc::AudioDeviceModule& adm) {
-    return adm.BuiltInAECIsAvailable();
+  return RunOnWorker([this] {
+    RTC_DCHECK_RUN_ON(worker_thread_);
+    if (!platform_adm_) {
+      // WebRTC keeps its own effect then: nothing to replay onto the next ADM.
+      built_in_aec_.reset();
+      return false;
+    }
+    return platform_adm_->BuiltInAECIsAvailable();
   });
 }
 
 bool AdmProxy::BuiltInAGCIsAvailable() const {
-  return WithPlatformAdm<bool>(false, [](webrtc::AudioDeviceModule& adm) {
-    return adm.BuiltInAGCIsAvailable();
+  return RunOnWorker([this] {
+    RTC_DCHECK_RUN_ON(worker_thread_);
+    if (!platform_adm_) {
+      // WebRTC keeps its own effect then: nothing to replay onto the next ADM.
+      built_in_agc_.reset();
+      return false;
+    }
+    return platform_adm_->BuiltInAGCIsAvailable();
   });
 }
 
 bool AdmProxy::BuiltInNSIsAvailable() const {
-  return WithPlatformAdm<bool>(false, [](webrtc::AudioDeviceModule& adm) {
-    return adm.BuiltInNSIsAvailable();
+  return RunOnWorker([this] {
+    RTC_DCHECK_RUN_ON(worker_thread_);
+    if (!platform_adm_) {
+      // WebRTC keeps its own effect then: nothing to replay onto the next ADM.
+      built_in_ns_.reset();
+      return false;
+    }
+    return platform_adm_->BuiltInNSIsAvailable();
   });
 }
 
 int32_t AdmProxy::EnableBuiltInAEC(bool enable) {
-  return WithPlatformAdm<int32_t>(-1, [enable](webrtc::AudioDeviceModule& adm) {
-    return adm.EnableBuiltInAEC(enable);
+  return RunOnWorker([this, enable]() -> int32_t {
+    RTC_DCHECK_RUN_ON(worker_thread_);
+    if (!platform_adm_) return -1;
+    built_in_aec_ = enable;
+    return platform_adm_->EnableBuiltInAEC(enable);
   });
 }
 
 int32_t AdmProxy::EnableBuiltInAGC(bool enable) {
-  return WithPlatformAdm<int32_t>(-1, [enable](webrtc::AudioDeviceModule& adm) {
-    return adm.EnableBuiltInAGC(enable);
+  return RunOnWorker([this, enable]() -> int32_t {
+    RTC_DCHECK_RUN_ON(worker_thread_);
+    if (!platform_adm_) return -1;
+    built_in_agc_ = enable;
+    return platform_adm_->EnableBuiltInAGC(enable);
   });
 }
 
 int32_t AdmProxy::EnableBuiltInNS(bool enable) {
-  return WithPlatformAdm<int32_t>(-1, [enable](webrtc::AudioDeviceModule& adm) {
-    return adm.EnableBuiltInNS(enable);
+  return RunOnWorker([this, enable]() -> int32_t {
+    RTC_DCHECK_RUN_ON(worker_thread_);
+    if (!platform_adm_) return -1;
+    built_in_ns_ = enable;
+    return platform_adm_->EnableBuiltInNS(enable);
   });
 }
 

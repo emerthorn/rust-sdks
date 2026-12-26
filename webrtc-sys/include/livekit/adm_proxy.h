@@ -75,7 +75,9 @@ namespace livekit_ffi {
 /// Platform ADM is created lazily on the first `AcquirePlatformAdm()` call,
 /// so apps that never use PlatformAudio never construct it. Once created it
 /// stays alive until the proxy is destroyed (re-creation caused iOS KVO
-/// races). Reference counting controls which mode is active:
+/// races). Android is the exception: there the last release destroys it and
+/// the next acquire opens new devices, because the OpenSL ES recorder lives as
+/// long as its ADM (VeilMesh #1890). Reference counting controls which mode is active:
 /// - `AcquirePlatformAdm()`: Increments ref count
 /// - `ReleasePlatformAdm()`: Decrements ref count
 /// - When ref_count is 0, playout uses synthetic mode
@@ -109,7 +111,8 @@ class AdmProxy : public webrtc::AudioDeviceModule {
   /// Releases a reference to the Platform ADM.
   ///
   /// When the reference count reaches zero, the proxy returns to synthetic
-  /// mode. The Platform ADM instance stays alive until destruction.
+  /// mode. The Platform ADM instance stays alive until destruction, except on
+  /// Android, where it is destroyed here.
   void ReleasePlatformAdm();
 
   /// Returns the current reference count for the Platform ADM.
@@ -330,6 +333,12 @@ class AdmProxy : public webrtc::AudioDeviceModule {
   std::optional<bool> selected_stereo_playout_ RTC_GUARDED_BY(worker_thread_);
   std::optional<bool> selected_stereo_recording_
       RTC_GUARDED_BY(worker_thread_);
+
+  // Built-in effects WebRTC switched on or off, for an ADM re-created during
+  // a call (Android: on the first acquire after the last release).
+  mutable std::optional<bool> built_in_aec_ RTC_GUARDED_BY(worker_thread_);
+  mutable std::optional<bool> built_in_agc_ RTC_GUARDED_BY(worker_thread_);
+  mutable std::optional<bool> built_in_ns_ RTC_GUARDED_BY(worker_thread_);
 };
 
 }  // namespace livekit_ffi
