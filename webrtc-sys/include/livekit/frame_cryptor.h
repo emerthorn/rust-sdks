@@ -26,6 +26,7 @@
 #include "api/scoped_refptr.h"
 #include "livekit/peer_connection.h"
 #include "livekit/peer_connection_factory.h"
+#include "livekit/rtc_error.h"
 #include "livekit/rtp_receiver.h"
 #include "livekit/rtp_sender.h"
 #include "livekit/webrtc.h"
@@ -57,7 +58,7 @@ class KeyProvider {
     rust::Vec<uint8_t> vec;
     auto data = impl_->RatchetSharedKey(key_index);
     if (data.empty()) {
-      throw std::runtime_error("ratchet_shared_key failed");
+      throw BridgeException("ratchet_shared_key failed");
     }
 
     std::move(data.begin(), data.end(), std::back_inserter(vec));
@@ -68,7 +69,7 @@ class KeyProvider {
     rust::Vec<uint8_t> vec;
     auto data = impl_->ExportSharedKey(key_index);
     if (data.empty()) {
-      throw std::runtime_error("get_shared_key failed");
+      throw BridgeException("get_shared_key failed");
     }
 
     std::move(data.begin(), data.end(), std::back_inserter(vec));
@@ -92,7 +93,7 @@ class KeyProvider {
     auto data = impl_->RatchetKey(
         std::string(participant_id.data(), participant_id.size()), key_index);
     if (data.empty()) {
-      throw std::runtime_error("ratchet_key failed");
+      throw BridgeException("ratchet_key failed");
     }
 
     std::move(data.begin(), data.end(), std::back_inserter(vec));
@@ -105,7 +106,7 @@ class KeyProvider {
     auto data = impl_->ExportKey(
         std::string(participant_id.data(), participant_id.size()), key_index);
     if (data.empty()) {
-      throw std::runtime_error("get_key failed");
+      throw BridgeException("get_key failed");
     }
 
     std::move(data.begin(), data.end(), std::back_inserter(vec));
